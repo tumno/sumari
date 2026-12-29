@@ -1,0 +1,41 @@
+#!/bin/sh
+set -eu
+
+PRGNAM=bmake
+VERSION=${VERSION:-20241111}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_sumari}
+
+if [ -z "${ARCH:-}" ]; then
+	case "$(uname -m)" in
+		i?86) ARCH=i686 ;;
+		x86_64) ARCH=x86_64 ;;
+		*) ARCH=$(uname -m) ;;
+	esac
+fi
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/sumari}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+rm -rf "$PKG" "$TMP/bmake" "$TMP/bmake-build"
+mkdir -p "$TMP/bmake-build" "$PKG" "$OUTPUT"
+
+cd "$TMP"
+tar xf "$CWD/$PRGNAM-$VERSION.tar.gz"
+cd "$TMP/bmake-build"
+
+sh "$TMP/bmake/boot-strap" --prefix=/usr --with-default-sys-path=/usr/share/mk op=build
+sh "$TMP/bmake/boot-strap" --prefix=/usr --with-default-sys-path=/usr/share/mk --install-destdir="$PKG" op=install
+
+mkdir -p "$PKG/install"
+cat << 'EOF' > "$PKG/install/slack-desc"
+bmake: bmake (portable NetBSD make)
+bmake:
+bmake: bmake is derived from NetBSD make and is designed to be portable
+bmake: across BSD and POSIX systems.
+EOF
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.txz"
