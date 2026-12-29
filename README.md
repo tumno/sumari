@@ -13,4 +13,4 @@ its not really out yet but once it is i would still advise against daily driving
 ### transactional rollbacks with hammer2
 
 `sumari` defaults to the **HAMMER2** filesystem (ported from DragonFly BSD), giving every installation copy-on-write snapshots and PFS subvolumes out of the box. Before `quill` installs, upgrades, or removes any package, it automatically snapshots the root PFS so you can roll back broken updates cleanly.
-**OpenZFS** is also supported.
+**OpenZFS** is also supported as a replacement if you are more used to/prefer it.
