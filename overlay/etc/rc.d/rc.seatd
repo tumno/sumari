@@ -1,0 +1,30 @@
+#!/bin/sh
+
+PIDFILE="/var/run/seatd.pid"
+
+seatd_start() {
+	if [ -x /usr/bin/seatd ]; then
+		if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+			echo "seatd is already running."
+			return 0
+		fi
+		echo "Starting seatd daemon:  /usr/bin/seatd -g seat"
+		/usr/bin/seatd -g seat >/var/log/seatd.log 2>&1 &
+		echo $! > "$PIDFILE"
+	fi
+}
+
+seatd_stop() {
+	if [ -f "$PIDFILE" ]; then
+		echo "Stopping seatd daemon..."
+		kill "$(cat "$PIDFILE")" 2>/dev/null || true
+		rm -f "$PIDFILE"
+	fi
+}
+
+case "$1" in
+	start) seatd_start ;;
+	stop) seatd_stop ;;
+	restart) seatd_stop; sleep 1; seatd_start ;;
+	*) echo "usage: $0 {start|stop|restart}" ;;
+esac
