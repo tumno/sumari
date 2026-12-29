@@ -2,8 +2,8 @@
 `sumari` is a pragmatic, suckless bsd-like linux based operating system built around slackware's kernel + init scripts, netbsd userland tools (bmake, mtree), and a unified ports/binary package manager (`quill`) supporting both 64-bit (x86_64) and 32-bit (i686) x86 architectures
 ### why is it called sumari
 `sumari` means fox in my language (ainu) and i really like foxes, that's it. it also follows a simple cvcvcv pattern so its memorable.
-# !! a quick warning for now !!
-its not really out yet but once it is i would still advise against daily driving it because i assume it'll be unstable for its early stages. sorry!
+> [!WARNING]
+> its not really out yet but once it is i would still advise against daily driving it because i assume it'll be unstable for its early stages. sorry!
 # and how does `quill` work?
 `quill` is a zero-dependency package and ports manager written in strict POSIX `sh`. it bridges slackware's `pkgtools` and the SlackBuilds repo running natively on the NetBSD sh and suckless userland.
 1. **sync:** clones or pulls the upstream SlackBuilds repository (along with custom OS port overlays) into `/usr/ports`.
