@@ -1,4 +1,4 @@
-# sumari
+# about sumari
 `sumari` is a pragmatic, suckless bsd-like linux based operating system built around slackware's kernel + init scripts, netbsd userland tools (bmake, mtree), and a unified ports/binary package manager (`quill`) supporting both 64-bit (x86_64) and 32-bit (i686) x86 architectures
 ### why is it called sumari
 `sumari` means fox in my language (ainu) and i really like foxes, that's it. it also follows a simple cvcvcv pattern so its memorable.
