@@ -1,0 +1,5 @@
+*.txz
+*.tgz
+*.tar.*
+distfiles/
+tmp/
