@@ -1,0 +1,40 @@
+#!/bin/sh
+set -eu
+
+PRGNAM=sbase
+VERSION=${VERSION:-git}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_sumari}
+
+if [ -z "${ARCH:-}" ]; then
+	case "$(uname -m)" in
+		i?86) ARCH=i686 ;;
+		x86_64) ARCH=x86_64 ;;
+		*) ARCH=$(uname -m) ;;
+	esac
+fi
+
+TMP=${TMP:-/tmp/sumari}
+PKG=$TMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+rm -rf "$PKG" "$TMP/$PRGNAM"
+mkdir -p "$TMP" "$PKG" "$OUTPUT"
+
+cd "$TMP"
+git clone --depth=1 https://suckless.org
+cd "$PRGNAM"
+
+make -j"$(nproc 2>/dev/null || echo 1)" LDFLAGS="-static"
+make PREFIX=/usr DESTDIR="$PKG" install
+
+mkdir -p "$PKG/install"
+cat << 'EOF' > "$PKG/install/slack-desc"
+sbase: sbase (suckless unix tools)
+sbase:
+sbase: sbase is a collection of unix tools that are inherently portable
+sbase: across UNIX and UNIX-like systems.
+EOF
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-$ARCH-$BUILD$TAG.txz"
