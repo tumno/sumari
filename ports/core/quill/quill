@@ -1,0 +1,276 @@
+#!/bin/sh
+set -eu
+
+CONF="${QUILL_CONF:-/etc/quill.conf}"
+
+SBO_REPO="https://slackbuilds.org"
+SBO_BRANCH="15.0"
+PORTS_DIR="/usr/ports"
+OVERLAY_DIR="/usr/ports/sumari"
+DISTFILES_DIR="/var/cache/quill/distfiles"
+BUILD_TMP="/tmp/quill"
+OUTPUT_DIR="/var/cache/quill/packages"
+STATE_DIR="/var/lib/quill"
+GNU_FALLBACK_PATH="/usr/libexec/gnu"
+MAKEFLAGS="-j1"
+AUTO_SNAPSHOT=1
+
+[ -f "$CONF" ] && . "$CONF"
+
+die() {
+	printf 'quill: error: %s\n' "$*" >&2
+	exit 1
+}
+
+msg() {
+	printf '==> %s\n' "$*"
+}
+
+need_root() {
+	[ "$(id -u)" -eq 0 ] || die "this operation requires root privileges"
+}
+
+detect_arch() {
+	case "$(uname -m)" in
+		i?86) printf 'i686\n' ;;
+		x86_64) printf 'x86_64\n' ;;
+		*) uname -m ;;
+	esac
+}
+
+find_port() {
+	pkg="$1"
+	for base in "$OVERLAY_DIR" "$PORTS_DIR"; do
+		[ -d "$base" ] || continue
+		match=$(find "$base" -maxdepth 3 -type f -path "*/$pkg/$pkg.info" 2>/dev/null | head -n 1)
+		if [ -n "$match" ]; then
+			dirname "$match"
+			return 0
+		fi
+	done
+	return 1
+}
+
+snapshot_root() {
+	[ "$AUTO_SNAPSHOT" = "1" ] || return 0
+	label="$1"
+	stamp=$(date +%Y%m%d-%H%M%S)
+	fstype=$(df -PT / 2>/dev/null | awk 'NR==2 {print $2}')
+
+	case "$fstype" in
+		hammer2)
+			if command -v hammer2 >/dev/null 2>&1; then
+				msg "creating hammer2 snapshot /@quill-$stamp-$label"
+				hammer2 snapshot / "/@quill-$stamp-$label" || die "hammer2 snapshot failed"
+			fi
+			;;
+		zfs)
+			if command -v zfs >/dev/null 2>&1; then
+				rootds=$(df -P / 2>/dev/null | awk 'NR==2 {print $1}')
+				msg "creating zfs snapshot $rootds@quill-$stamp-$label"
+				zfs snapshot "$rootds@quill-$stamp-$label" || die "zfs snapshot failed"
+			fi
+			;;
+	esac
+}
+
+cmd_sync() {
+	need_root
+	mkdir -p "$PORTS_DIR" "$DISTFILES_DIR" "$OUTPUT_DIR" "$STATE_DIR"
+	if [ -d "$PORTS_DIR/.git" ]; then
+		msg "updating ports tree in $PORTS_DIR"
+		git -C "$PORTS_DIR" pull --ff-only
+	else
+		msg "cloning SlackBuilds ($SBO_BRANCH) into $PORTS_DIR"
+		git clone --depth=1 -b "$SBO_BRANCH" "$SBO_REPO" "$PORTS_DIR"
+	fi
+}
+
+cmd_search() {
+	[ $# -ge 1 ] || die "usage: quill search <query>"
+	query="$1"
+	for base in "$OVERLAY_DIR" "$PORTS_DIR"; do
+		[ -d "$base" ] || continue
+		find "$base" -maxdepth 3 -type f -name "*.info" 2>/dev/null | while IFS= read -r info; do
+			dir=$(dirname "$info")
+			name=$(basename "$dir")
+			catg=$(basename "$(dirname "$dir")")
+			case "$name" in
+				*"$query"*)
+					ver=$(awk -F'"' '/^VERSION=/{print $2; exit}' "$info")
+					printf '%s/%s (%s)\n' "$catg" "$name" "${ver:-unknown}"
+					;;
+			esac
+		done
+	done
+}
+
+cmd_info() {
+	[ $# -ge 1 ] || die "usage: quill info <package>"
+	pdir=$(find_port "$1") || die "port not found: $1"
+	cat "$pdir/$1.info"
+}
+
+resolve_deps() {
+	pkg="$1"
+	case " $RESOLVED_QUEUE " in
+		*" $pkg "*) return 0 ;;
+	esac
+
+	pdir=$(find_port "$pkg") || die "dependency port not found: $pkg"
+	reqs=$(
+		unset REQUIRES
+		. "$pdir/$pkg.info"
+		printf '%s\n' "${REQUIRES:-}"
+	)
+
+	for dep in $reqs; do
+		[ "$dep" = "%README%" ] && continue
+		resolve_deps "$dep"
+	done
+
+	RESOLVED_QUEUE="$RESOLVED_QUEUE $pkg"
+}
+
+fetch_and_verify() {
+	pdir="$1"
+	pkg="$2"
+	arch=$(detect_arch)
+
+	mkdir -p "$DISTFILES_DIR"
+
+	eval "$(
+		unset PRGNAM VERSION HOMEPAGE DOWNLOAD MD5SUM DOWNLOAD_x86_64 MD5SUM_x86_64 REQUIRES
+		. "$pdir/$pkg.info"
+		if [ "$arch" = "x86_64" ] && [ -n "${DOWNLOAD_x86_64:-}" ]; then
+			urls="$DOWNLOAD_x86_64"
+			sums="${MD5SUM_x86_64:-}"
+		else
+			urls="${DOWNLOAD:-}"
+			sums="${MD5SUM:-}"
+		fi
+		printf 'URLS=%s\nSUMS=%s\n' "'$urls'" "'$sums'"
+	)"
+
+	set -- $SUMS
+	for url in $URLS; do
+		expected="${1:-}"
+		[ $# -gt 0 ] && shift
+		fname=$(basename "$url")
+		dest="$DISTFILES_DIR/$fname"
+
+		if [ ! -f "$dest" ]; then
+			msg "fetching $fname"
+			if command -v curl >/dev/null 2>&1; then
+				curl -fL --retry 3 -o "$dest.part" "$url" && mv "$dest.part" "$dest"
+			elif command -v wget >/dev/null 2>&1; then
+				wget -O "$dest.part" "$url" && mv "$dest.part" "$dest"
+			else
+				die "neither curl nor wget is installed"
+			fi
+		fi
+
+		if [ -n "$expected" ]; then
+			actual=$(md5sum "$dest" | awk '{print $1}')
+			[ "$actual" = "$expected" ] || die "md5sum mismatch for $fname (expected $expected, got $actual)"
+		fi
+
+		ln -sf "$dest" "$BUILD_TMP/$pkg/$fname"
+	done
+}
+
+build_and_install_one() {
+	pkg="$1"
+	pdir=$(find_port "$pkg") || die "port not found: $pkg"
+
+	if ls /var/log/packages/"$pkg"-* >/dev/null 2>&1; then
+		msg "$pkg is already installed (skipping)"
+		return 0
+	fi
+
+	msg "preparing build for $pkg"
+	rm -rf "${BUILD_TMP:?}/$pkg"
+	mkdir -p "$BUILD_TMP/$pkg" "$OUTPUT_DIR" "$STATE_DIR"
+	cp -R "$pdir"/* "$BUILD_TMP/$pkg/"
+
+	fetch_and_verify "$pdir" "$pkg"
+
+	msg "building $pkg.SlackBuild"
+	(
+		cd "$BUILD_TMP/$pkg"
+		chmod +x "$pkg.SlackBuild"
+		if [ -d "$GNU_FALLBACK_PATH" ]; then
+			PATH="$PATH:$GNU_FALLBACK_PATH"
+		fi
+		export PATH MAKEFLAGS
+		OUTPUT="$OUTPUT_DIR" TMP="$BUILD_TMP/$pkg/work" sh "./$pkg.SlackBuild"
+	)
+
+	pkgfile=$(ls -t "$OUTPUT_DIR/$pkg"-*.t?z 2>/dev/null | head -n 1)
+	[ -n "$pkgfile" ] || die "build succeeded but no output package found for $pkg"
+
+	msg "installing $(basename "$pkgfile")"
+	/sbin/upgradepkg --install-new "$pkgfile"
+	printf '%s\n' "$pkg" >> "$STATE_DIR/installed"
+	sort -u -o "$STATE_DIR/installed" "$STATE_DIR/installed"
+}
+
+cmd_add() {
+	[ $# -ge 1 ] || die "usage: quill add <package>..."
+	need_root
+
+	RESOLVED_QUEUE=""
+	for target in "$@"; do
+		resolve_deps "$target"
+	done
+
+	msg "build queue:$RESOLVED_QUEUE"
+	snapshot_root "add-$1"
+
+	for pkg in $RESOLVED_QUEUE; do
+		build_and_install_one "$pkg"
+	done
+}
+
+cmd_del() {
+	[ $# -ge 1 ] || die "usage: quill del <package>..."
+	need_root
+	snapshot_root "del-$1"
+
+	for pkg in "$@"; do
+		msg "removing $pkg"
+		/sbin/removepkg "$pkg"
+		if [ -f "$STATE_DIR/installed" ]; then
+			grep -vxF "$pkg" "$STATE_DIR/installed" > "$STATE_DIR/installed.tmp" || true
+			mv "$STATE_DIR/installed.tmp" "$STATE_DIR/installed"
+		fi
+	done
+}
+
+usage() {
+	cat << 'EOF'
+usage: quill <command> [args]
+
+commands:
+  sync              sync the local SlackBuilds ports tree
+  search <query>    search available ports by name
+  info <pkg>        display .info metadata for a port
+  add <pkg>...      resolve deps, build, and install port(s)
+  del <pkg>...      remove installed package(s)
+EOF
+}
+
+[ $# -ge 1 ] || { usage; exit 1; }
+
+cmd="$1"
+shift
+
+case "$cmd" in
+	sync) cmd_sync "$@" ;;
+	search) cmd_search "$@" ;;
+	info) cmd_info "$@" ;;
+	add) cmd_add "$@" ;;
+	del) cmd_del "$@" ;;
+	-h|--help|help) usage ;;
+	*) die "unknown command: $cmd" ;;
+esac

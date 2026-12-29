@@ -1,0 +1,42 @@
+#!/bin/sh
+set -eu
+
+PRGNAM=quill
+VERSION=${VERSION:-0.1.0}
+BUILD=${BUILD:-1}
+TAG=${TAG:-_sumari}
+
+CWD=$(pwd)
+TMP=${TMP:-/tmp/sumari}
+PKG=$WMP/package-$PRGNAM
+OUTPUT=${OUTPUT:-/tmp}
+
+rm -rf "$PKG"
+mkdir -p "$PKG/usr/bin" "$PKG/etc" "$PKG/install" "$OUTPUT"
+
+install -m 0755 "$CWD/quill" "$PKG/usr/bin/quill"
+install -m 0644 "$CWD/quill.conf" "$PKG/etc/quill.conf.new"
+
+cat << 'EOF' > "$PKG/install/doinst.sh"
+config() {
+  NEW="$1"
+  OLD="$(dirname "$NEW")/$(basename "$NEW" .new)"
+  if [ ! -r "$OLD" ]; then
+    mv "$NEW" "$OLD"
+  elif [ "$(cat "$OLD")" = "$(cat "$NEW")" ]; then
+    rm "$NEW"
+  fi
+}
+config etc/quill.conf.new
+EOF
+
+cat << 'EOF' > "$PKG/install/slack-desc"
+quill: quill (sumari package and ports manager)
+quill:
+quill: quill is a zero-dependency POSIX shell package and ports manager
+quill: bridging Slackware pkgtools and SlackBuilds with automatic HAMMER2
+quill: and OpenZFS root snapshots.
+EOF
+
+cd "$PKG"
+/sbin/makepkg -l y -c n "$OUTPUT/$PRGNAM-$VERSION-noarch-$BUILD$TAG.txz"
