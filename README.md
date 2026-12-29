@@ -21,7 +21,7 @@ because `sumari` pairs a BSD-style userland with a tuned linux (slackware), you 
 * **no systemd/elogind:** sessions and input privileges are handled cleanly via `seatd` and slackware's classic `rc.d` init scripts.
 * **x86_64 & i686:** works across modern 64-bit hardware as well as legacy 32-bit x86 machines with KMS-capable graphics.
 
-# but what about x.org?
+## but what about x.org?
 
 `sumari` focuses on Wayland (`neuswc`/`neuswld` is best, as well as wlroots too) by default so you don't have to carry a massive X server monolith just to draw windows, especially on modern KMS hardware.
 
