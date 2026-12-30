@@ -25,4 +25,5 @@ because `sumari` pairs a BSD-style userland with a tuned linux (slackware), you 
 
 `sumari` focuses on Wayland (`neuswc`/`neuswld` is best, as well as wlroots too) by default so you don't have to carry a massive X server monolith just to draw windows, especially on modern KMS hardware.
 
-that said, **x.org is not banned**. because `sumari` is built on slackware and `quill` pulls from SlackBuilds, you can still build and run a minimal X11 setup (`xorg-server`, `dwm`, `wmaker`, `cwm`, `st`... etc.) via ports if you need legacy X11 apps or older non-KMS GPUs—it just stays out of the base system and will run completely fine!!
+that said, **x.org is not banned**. because `sumari` is built on slackware and `quill` pulls from SlackBuilds, you can still build and run a minimal X11 setup (`xorg-server`, `dwm`, `wmaker`, `cwm`, `st`... etc.) via ports if you need legacy X11 apps or older non-KMS GPUs. 
+it just stays out of the base system and will run completely fine!!
